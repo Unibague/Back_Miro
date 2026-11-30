@@ -73,7 +73,7 @@ const getProcesosPorPrograma = async (programasOrg) => {
   const codigos = [...programaDe.values()].flatMap((p) => [String(p._id), p.dep_code_programa].filter(Boolean));
   const procesos = await Process.find(
     { program_code: { $in: codigos }, tipo_proceso: { $in: ['RC', 'AV'] } },
-    'program_code tipo_proceso subtipo fecha_vencimiento fecha_inicio fecha_documento_par fecha_radicado_men'
+    'program_code tipo_proceso subtipo fecha_vencimiento fecha_inicio fecha_documento_par fecha_digitacion_saces fecha_radicado_men'
   ).lean();
 
   const resultado = new Map();
@@ -89,6 +89,7 @@ const getProcesosPorPrograma = async (programasOrg) => {
       fecha_vencimiento: pr.fecha_vencimiento,
       fecha_inicio: pr.fecha_inicio,
       fecha_documento_par: pr.fecha_documento_par,
+      fecha_digitacion_saces: pr.fecha_digitacion_saces,
       fecha_radicado_men: pr.fecha_radicado_men,
     })));
   });
