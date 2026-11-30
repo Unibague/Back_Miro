@@ -51,7 +51,7 @@ const VARIABLES = {
     '{{proceso}}': '«la acreditación en alta calidad» o «el registro calificado»',
     '{{fecha_inicio}}': 'Fecha de inicio del proceso',
     '{{dias}}': `Días que faltan para el inicio (${DIAS_AVISO_ADMIN})`,
-    '{{tabla}}': 'Tabla con las fechas del proceso, incluida la radicación',
+    '{{tabla}}': 'Tabla con las fechas del proceso, incluidas la digitación y la radicación',
   },
 };
 
@@ -81,17 +81,13 @@ const mesesAntes = (fecha, vencimiento) => {
   return meses > 0 ? meses : null;
 };
 
-const TH = 'border:1px solid #9aa5b1;padding:6px 8px;font-weight:bold;text-align:center;vertical-align:middle;';
-const TD = 'border:1px solid #9aa5b1;padding:6px 8px;vertical-align:bottom;';
 const COLOR = {
-  base: 'background:#1f3864;color:#ffffff;',
-  vencimiento: 'background:#ffff00;color:#000000;',
-  inicio: 'background:#b8cce4;color:#000000;',
-  documento: 'background:#ccc0da;color:#000000;',
-  radicacion: 'background:#c6efce;color:#000000;',
+  vencimiento: { fondo: '#fff5f5', borde: '#ffc9c9', texto: '#c92a2a' },
+  inicio: { fondo: '#e7f5ff', borde: '#a5d8ff', texto: '#1864ab' },
+  documento: { fondo: '#f3f0ff', borde: '#d0bfff', texto: '#6741d9' },
+  digitacion: { fondo: '#fff0f6', borde: '#fcc2d7', texto: '#a61e4d' },
+  radicacion: { fondo: '#e6fcf5', borde: '#96f2d7', texto: '#087f5b' },
 };
-
-const conMeses = (texto, meses) => (meses ? `${texto} (${meses} meses antes vencimiento)` : texto);
 
 /* ── Ejemplo de la plantilla: en lugar de datos reales muestra qué va en cada lugar ── */
 const ESTILO_EJEMPLO = 'color:#6b7280;font-style:italic;font-weight:normal;';
@@ -105,6 +101,7 @@ const FILA_EJEMPLO = {
   fecha_vencimiento: 'Fecha de vencimiento',
   fecha_inicio: 'Fecha de inicio',
   fecha_documento_par: 'Fecha documento Vicerrectoría',
+  fecha_digitacion_saces: 'Fecha de digitación SACES / SACES-CNA',
   fecha_radicado_men: 'Fecha de radicación',
 };
 
@@ -117,45 +114,44 @@ const VARIABLES_EJEMPLO = {
 };
 
 /**
- * Tabla de fechas de un proceso, con los meses antes del vencimiento en cada
- * encabezado. Con radicacion (solo el aviso al administrador) agrega la
- * fecha de radicación de la solicitud.
+ * Tabla compacta de fechas con estilos en línea para correo.
+ * Con radicacion (aviso al administrador) agrega digitación y radicación.
  * fila = { nivel, snies, programa, tipo_proceso, fecha_vencimiento,
- *          fecha_inicio, fecha_documento_par, fecha_radicado_men }
+ *          fecha_inicio, fecha_documento_par, fecha_digitacion_saces, fecha_radicado_men }
  */
 const tablaFechas = (fila, { radicacion = false, ejemplo = false } = {}) => {
-  const tipo = ` ${fila.tipo_proceso || ''}`;
   // En el ejemplo los meses dependen de cada proceso: se indica con «N»
   const meses = (campo) => (ejemplo ? 'N' : mesesAntes(fila[campo], fila.fecha_vencimiento));
-  const encabezados = [
-    ['Nivel', COLOR.base],
-    ['SNIES', COLOR.base],
-    ['Programa', COLOR.base],
-    [`Año vencimiento${tipo}`, COLOR.vencimiento],
-    [conMeses(`Iniciación proceso${tipo}`, meses('fecha_inicio')), COLOR.inicio],
-    [conMeses('Documento para revisión Vicerrectoría', meses('fecha_documento_par')), COLOR.documento],
-    ...(radicacion ? [[conMeses(`Radicación solicitud${tipo}`, meses('fecha_radicado_men')), COLOR.radicacion]] : []),
+  const columnas = [
+    ['Vencimiento', 'fecha_vencimiento', COLOR.vencimiento],
+    ['Inicio del proceso', 'fecha_inicio', COLOR.inicio],
+    ['Lectura de Vicerrectoría', 'fecha_documento_par', COLOR.documento],
+    ...(radicacion ? [
+      [fila.tipo_proceso === 'AV' ? 'Digitación en SACES-CNA' : 'Digitación en SACES', 'fecha_digitacion_saces', COLOR.digitacion],
+      ['Radicación de la solicitud', 'fecha_radicado_men', COLOR.radicacion],
+    ] : []),
   ];
 
   const texto = (valor, { mayus = false } = {}) => (ejemplo
     ? marcador(valor)
     : escapeHtml(mayus ? String(valor || '').toUpperCase() : (valor || '—')));
-  const fecha = (valor) => `<td style="${TD}text-align:right;font-weight:bold;">${ejemplo ? marcador(valor) : formatFecha(valor)}</td>`;
+  const encabezado = ([titulo, campo, color]) => `<th scope="col" style="padding:12px 8px;background:#f8f9fa;border-bottom:1px solid #dee2e6;text-align:center;vertical-align:middle;font-size:11px;font-weight:700;letter-spacing:0.3px;text-transform:uppercase;color:${color.texto};">${escapeHtml(titulo)}</th>`;
+  const celda = ([, campo, color]) => {
+    const anticipacion = meses(campo);
+    return `<td style="padding:14px 8px;text-align:center;vertical-align:top;">
+      <span style="display:inline-block;padding:5px 8px;border-radius:6px;background:${color.fondo};color:${color.texto};font-size:13px;font-weight:600;">${ejemplo ? marcador(fila[campo]) : formatFecha(fila[campo])}</span>
+      ${anticipacion ? `<div style="font-size:10px;color:#868e96;margin-top:6px;">${anticipacion} meses antes del vencimiento</div>` : ''}
+    </td>`;
+  };
 
   return `
-    <table style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:13px;margin:6px 0;width:100%;max-width:820px;">
-      <thead><tr>${encabezados.map(([t, c]) => `<th style="${TH}${c}">${escapeHtml(t)}</th>`).join('')}</tr></thead>
-      <tbody>
-        <tr>
-          <td style="${TD}">${texto(fila.nivel)}</td>
-          <td style="${TD}text-align:center;">${texto(fila.snies)}</td>
-          <td style="${TD}">${texto(fila.programa, { mayus: true })}</td>
-          ${fecha(fila.fecha_vencimiento)}
-          ${fecha(fila.fecha_inicio)}
-          ${fecha(fila.fecha_documento_par)}
-          ${radicacion ? fecha(fila.fecha_radicado_men) : ''}
-        </tr>
-      </tbody>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="font-family:Arial,sans-serif;font-size:13px;margin:12px 0;width:100%;max-width:820px;border:1px solid #e9ecef;border-radius:10px;overflow:hidden;background:#ffffff;">
+      <tr><td style="padding:14px 16px;border-bottom:1px solid #e9ecef;">
+        <span style="display:inline-block;background:#f3f0ff;color:#7048e8;border-radius:8px;padding:4px 10px;font-size:12px;font-weight:700;">Proceso ${texto(fila.tipo_proceso)}</span>
+        <div style="font-size:14px;font-weight:700;color:#343a40;margin-top:8px;">${texto(fila.programa, { mayus: true })}</div>
+        <div style="font-size:12px;color:#687582;margin-top:5px;">${texto(fila.nivel)} &nbsp;·&nbsp; SNIES: ${texto(fila.snies)}</div>
+      </td></tr>
+      <tr><td><table aria-label="Fechas del proceso" width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed;border-collapse:collapse;"><thead><tr>${columnas.map(encabezado).join('')}</tr></thead><tbody><tr>${columnas.map(celda).join('')}</tr></tbody></table></td></tr>
     </table>`;
 };
 
