@@ -55,10 +55,10 @@ const isStrictDate = (value) => {
   let year;
   let month;
   let day;
-  let match = text.match(/^(\d{2})\/(\d{2})\/(\d{4}|\d{2})$/);
+  let match = text.match(/^(\d{2})([/-])(\d{2})\2(\d{4}|\d{2})$/);
   if (match) {
-    day = Number(match[1]); month = Number(match[2]); year = Number(match[3]);
-    if (match[3].length === 2) year += 2000;
+    day = Number(match[1]); month = Number(match[3]); year = Number(match[4]);
+    if (match[4].length === 2) year += 2000;
   } else {
     match = text.match(/^(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2}))?$/);
     if (!match) return false;
@@ -81,7 +81,7 @@ const validateFieldValue = (field = {}, value, { hasDropdown = false } = {}) => 
   // Las reglas de negocio anteriores también se verifican si existe una lista.
   if (hasDropdown && field.datatype !== 'Fecha'
     && !(isInternationalEntityField(field) && text.toUpperCase() === 'N/A')) return [];
-  if (field.datatype === 'Fecha') return isStrictDate(value) ? [] : ['debe ser una fecha válida en formato DD/MM/AAAA o DD/MM/AA'];
+  if (field.datatype === 'Fecha') return isStrictDate(value) ? [] : ['debe ser una fecha válida en formato DD/MM/AAAA o DD-MM-AAAA (también se admiten años de dos dígitos)'];
   const constraints = getFieldConstraints(field);
   const errors = [];
 
@@ -120,7 +120,7 @@ const validateFieldValue = (field = {}, value, { hasDropdown = false } = {}) => 
     } else {
       const toTimestamp = (dateValue) => {
         if (dateValue instanceof Date) return dateValue.getTime();
-        const parts = String(dateValue).split('/');
+        const parts = /^\d{2}([/-])\d{2}\1(?:\d{4}|\d{2})$/.test(String(dateValue)) ? String(dateValue).split(/[/-]/) : [];
         if (parts.length === 3) return Date.UTC(Number(parts[2]) + (parts[2].length === 2 ? 2000 : 0), Number(parts[1]) - 1, Number(parts[0]));
         return new Date(dateValue).getTime();
       };

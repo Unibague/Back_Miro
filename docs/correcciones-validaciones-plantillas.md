@@ -1,5 +1,11 @@
 # Correcciones de validaciones de reportes de plantillas
 
+## Fechas de profesor interacción y convenios (1 de diciembre de 2026)
+
+El reconocimiento de fechas ya no depende de los nombres exactos `FECHA_INICIO` y `FECHA_FINAL`: se aplica a encabezados que comienzan con la palabra `FECHA`, normalizando espacios, guiones bajos, tildes y el formato entre paréntesis. Incluye `FECHA INICIAL (DD-MM-AA)`, `FECHA FINAL (DD-MM-AA)`, `FECHA DE SUSCRIPCIÓN DE CONVENIOS` y `FECHA DE VENCIMIENTO DE CONVENIOS`, incluso en snapshots publicados que conservan el tipo Entero. Los campos configurados como Fecha también reciben la política. Los intervalos de dos fechas conservan su tipo y validación de orden.
+
+La política se comparte entre validación del servidor, consulta de plantillas, descarga de Excel y validación del formulario. Las cargas nuevas y de actualización reconocen esos encabezados y conservan las fechas escritas sin reinterpretarlas con `Date(string)`. Se admiten fechas nativas de Excel serializadas como ISO y fechas escritas `DD/MM/AAAA`, `DD/MM/AA`, `DD-MM-AAAA` o `DD-MM-AA`; los años de dos dígitos representan 2000–2099. Se siguen rechazando fechas imposibles, separadores mezclados, texto libre y años sin día y mes. Los campos de año, semestre y cantidades mantienen sus reglas numéricas.
+
 Se atendieron los hallazgos del informe de validaciones del 22 de octubre de 2026. Las reglas se aplican en el controlador de validación que utiliza la carga definitiva de plantillas, tanto para una hoja como para libros con varias hojas. El saneamiento de campos también entrega las reglas a los formularios y a las descargas de Excel, incluidos los snapshots publicados. No se necesita una migración de registros para aplicar estas reglas al validar o consultar plantillas.
 
 | Hallazgo | Comportamiento implementado o verificado |

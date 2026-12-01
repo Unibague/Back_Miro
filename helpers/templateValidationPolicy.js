@@ -1,4 +1,4 @@
-const { getEffectiveRequired } = require('./requiredFields');
+const { getEffectiveRequired, isOptionalTuitionIpcField } = require('./requiredFields');
 
 // Reglas de negocio compartidas por las plantillas nuevas y sus snapshots publicados.
 const fieldKey = (name) => String(name || '').normalize('NFD')
@@ -13,19 +13,27 @@ const isCountryCodeField = (field) => /^ID_PAIS_(FINANCIADOR|INSTITUCION_ASOCIAD
 const isCooperationFlag = (field) => fieldKey(field.name) === 'OTRAS_ACTIVIDADES_COOPERACION';
 const isYesNoField = (field) => isCooperationFlag(field)
   || /\bS\s*\/\s*N\b/i.test(String(field.comment || ''));
-const isActivityDate = (field) => ['FECHA_INICIO', 'FECHA_FINAL'].includes(fieldKey(field.name));
+// Los libros publicados pueden conservar tipos numéricos antiguos. Reconocer
+// el encabezado completo, incluidos espacios, tildes y el formato entre paréntesis.
+const isDateField = (field) => field.datatype !== 'Fecha Inicial / Fecha Final'
+  && (field.datatype === 'Fecha' || /^FECHA(?:_|$)/.test(fieldKey(field.name)));
 
 const applyTemplateValidationPolicy = (field = {}) => {
   const normalized = { ...(field.toObject?.() || field) };
+  if (isOptionalTuitionIpcField(field)) {
+    normalized.required = false;
+    normalized.required_override = true;
+  }
   const requiredHint = getEffectiveRequired(field) ? 'Obligatorio. ' : '';
-  if (isActivityDate(field)) {
+  if (isDateField(field)) {
     normalized.datatype = 'Fecha';
     normalized.content_type = '';
     normalized.validate_with = '';
+    normalized.multiple = false;
     normalized.dropdown_options = [];
     normalized.excel_validation_options = [];
     normalized.validator_options = [];
-    normalized.comment = `${requiredHint}Fecha en formato DD/MM/AAAA (también se admite DD/MM/AA).`;
+    normalized.comment = `${requiredHint}Fecha en formato DD/MM/AAAA o DD-MM-AAAA (también se admiten años de dos dígitos).`;
   }
   if (fieldKey(field.name) === 'DESCRIPCION_ACTIVIDAD') {
     normalized.content_type = 'alphanumeric';
@@ -66,4 +74,4 @@ const applyTemplateValidationPolicy = (field = {}) => {
   return normalized;
 };
 
-module.exports = { applyTemplateValidationPolicy, fieldKey, isNoApplyField, isNoApplyValue, isInternationalEntityField, isCountryCodeField, isCooperationFlag, isYesNoField, isActivityDate };
+module.exports = { applyTemplateValidationPolicy, fieldKey, isNoApplyField, isNoApplyValue, isInternationalEntityField, isCountryCodeField, isCooperationFlag, isYesNoField, isDateField };
