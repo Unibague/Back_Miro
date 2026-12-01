@@ -31,7 +31,11 @@ const isRequiredComment = (comment) => {
   return normalized.trim() ? normalized.split('\n').some(checkLineForRequired) : false;
 };
 
+// Excepción de Valores de matrícula IES privadas: este porcentaje puede quedar vacío.
+const isOptionalTuitionIpcField = (field = {}) => String(field.name || '').trim().toUpperCase() === 'PCTJ_INCREMENTO_ENCIMA_DEL_IPC';
+
 const getEffectiveRequired = (field = {}) => {
+  if (isOptionalTuitionIpcField(field)) return false;
   // Override manual del admin (ver Campos base en el editor de plantilla):
   // gana siempre, sin importar el flag `required` ni la palabra "obligatorio"
   // en el comentario.
@@ -61,4 +65,5 @@ const getEffectiveRequired = (field = {}) => {
 module.exports = {
   getEffectiveRequired,
   isRequiredComment,
+  isOptionalTuitionIpcField,
 };

@@ -22,6 +22,71 @@ const validate = (field, values) => controller.validateColumn({
   datatype: 'Texto Largo', required: true, ...field, values,
 });
 
+test('matrículas permite el incremento sobre IPC vacío sin omitir las demás validaciones', async () => {
+  const field = { name: 'PCTJ_INCREMENTO_ENCIMA_DEL_IPC', datatype: 'Decimal', required: true,
+    comment: 'Obligatorio gatario si REQUIERE JUSTIFICACION=SI. Numérico permite 2 decimales.' };
+  assert.equal(getEffectiveRequired(field), false);
+  assert.equal((await validate(field, ['', null, undefined, ' ', 0, 3.52])).status, true);
+  assert.equal((await validate(field, ['abc'])).status, false);
+  assert.equal(getEffectiveRequired({ ...field, name: 'PCTJ_INCREMENTO_MATRICULA', comment: 'Obligatorio. Numérico permite 2 decimales.' }), true);
+  assert.equal((await validate({ name: 'AÑO', datatype: 'Entero', required: true }, [''])).status, false);
+  const sanitized = await sanitizeTemplateDropdownPayload({ fields: [field], workbook_sheets: [{ name: 'VALORES_MATRICULA', fields: [field] }] });
+  for (const normalized of [sanitized.fields[0], sanitized.workbook_sheets[0].fields[0]]) {
+    assert.equal(normalized.required, false);
+    assert.equal(normalized.required_override, true);
+    assert.equal(normalized.datatype, 'Decimal');
+  }
+});
+
+test('profesor interacción y convenios reconocen fechas aunque el snapshot diga Entero', async () => {
+  const names = ['FECHA INICIAL (DD-MM-AA)', 'FECHA FINAL  (DD-MM-AA)',
+    'FECHA DE SUSCRIPCIÓN DE CONVENIOS', 'FECHA DE VENCIMIENTO DE CONVENIOS',
+    'FECHA_NACIMIENTO', ' fecha de expedición ', 'FECHA'];
+  for (const name of names) {
+    const field = { name, datatype: 'Entero', content_type: 'numeric', integer_only: true,
+      max_length: 8, min_value: 1, max_value: 99999999, multiple: true,
+      comment: 'Obligatorio, numérico (8).', dropdown_options: ['2021'], validate_with: 'Antiguo - CODIGO' };
+    const values = ['2021-01-13T00:00:00.000Z', '2031-01-13T00:00:00.000Z',
+      '01-02-26', '30-06-2026', '29/02/2024', '2026-02-01',
+      '31-02-2026', '29/02/2026', '01/02-26', 'texto', '2026', ''];
+    const result = await validate(field, values);
+    assert.deepEqual(Array.from(result.errors, e => e.register), [7, 8, 9, 10, 11, 12], name);
+    assert.ok(result.errors.every(e => !/entero|número válido|caracteres/.test(e.message)));
+    const sanitized = await sanitizeTemplateDropdownPayload({ fields: [field], workbook_sheets: [{ name: 'Datos', fields: [field] }] });
+    for (const normalized of [sanitized.fields[0], sanitized.workbook_sheets[0].fields[0]]) {
+      assert.equal(normalized.datatype, 'Fecha');
+      assert.equal(normalized.multiple, false);
+      assert.equal(normalized.validate_with, '');
+      assert.equal(normalized.dropdown_options.length, 0);
+    }
+    assert.equal((await validate({ ...field, required_override: true }, [''])).status, true);
+  }
+});
+
+test('fechas nativas de Excel conservan su día al validar después de serializar a JSON', async () => {
+  const ExcelJS = require('exceljs');
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('Profesor interacción');
+  sheet.addRow(['FECHA INICIAL (DD-MM-AA)', 'FECHA FINAL  (DD-MM-AA)']);
+  sheet.addRow([new Date('2026-02-01T00:00:00.000Z'), new Date('2026-06-30T00:00:00.000Z')]);
+  sheet.getRow(2).eachCell(cell => { cell.numFmt = 'dd-mm-yy'; });
+  const loaded = new ExcelJS.Workbook();
+  await loaded.xlsx.load(await workbook.xlsx.writeBuffer());
+  for (let col = 1; col <= 2; col++) {
+    const value = JSON.parse(JSON.stringify(loaded.getWorksheet(1).getCell(2, col).value));
+    assert.equal((await validate({ name: sheet.getCell(1, col).value, datatype: 'Entero' }, [value])).status, true);
+  }
+});
+
+test('reconocer fechas no cambia años, cantidades ni intervalos de dos fechas', async () => {
+  for (const name of ['AÑO', 'SEMESTRE', 'NUMERO_FECHAS', '# DE ENCUENTROS DURANTE EL PERIODO DE INTERACCIÓN']) {
+    assert.equal((await validate({ name, datatype: 'Entero' }, [26])).status, true);
+    assert.equal((await validate({ name, datatype: 'Entero' }, ['2026-02-01T00:00:00.000Z'])).status, false);
+  }
+  assert.equal((await validate({ name: 'FECHA_EVENTO', datatype: 'Fecha Inicial / Fecha Final' }, [['01-02-26', '30-06-26']])).status, true);
+  assert.equal((await validate({ name: 'FECHA_EVENTO', datatype: 'Fecha Inicial / Fecha Final' }, [['30-06-26', '01-02-26']])).status, false);
+});
+
 test('reportes rechazan fechas con letras e imposibles aunque el campo esté mal tipado', async () => {
   for (const name of ['FECHA_INICIO', 'FECHA_FINAL']) {
     const result = await validate({ name }, ['22 de octubre de 2026', '31/02/2026', '22/10/2026', '22/10/26', '2026-10-22T00:00:00.000Z']);
