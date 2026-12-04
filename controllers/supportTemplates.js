@@ -1,6 +1,7 @@
 const fs = require("fs/promises");
 const path = require("path");
 const axios = require("axios");
+const { getFuncionariosByIds } = require('../services/atlanteDirectory');
 const ExcelJS = require("exceljs");
 
 const PublishedTemplate = require("../models/publishedTemplates");
@@ -442,6 +443,14 @@ const buildPeopleMap = async (identifications) => {
   studentsApi.forEach((student) => putPerson(people, student.identification, { ...student, personType: "student" }, 35, dependencyByCode));
   usersDb.forEach((user) => putPerson(people, user.identification, { ...user, personType: "funcionario" }, 30, dependencyByCode));
   usersApi.forEach((user) => putPerson(people, user.identification, { ...user, personType: "funcionario" }, 25, dependencyByCode));
+
+  const unresolved = ids.filter((id) => !people.has(id));
+  const atlanteUsers = await getFuncionariosByIds(unresolved);
+  atlanteUsers.forEach((user, id) => putPerson(people, id, {
+    ...user,
+    name: user.full_name || [user.name, user.last_name].filter(Boolean).join(' '),
+    personType: "funcionario",
+  }, 20, dependencyByCode));
 
   return people;
 };
