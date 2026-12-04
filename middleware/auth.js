@@ -119,14 +119,14 @@ const requireAdminOrProfilePermission = async (req, res, next) => {
             return res.status(404).json({ message: 'Usuario no encontrado o inactivo' });
         }
 
-        // Administrador siempre pasa
-        if (user.activeRole === 'Administrador') {
+        const { hasProfile, viewPermissions } = await getMergedViewPermissions(user);
+        // Solo el administrador sin perfil usa el acceso basado en su rol.
+        if (user.activeRole === 'Administrador' && !hasProfile) {
             req.user = user;
             return next();
         }
 
         // Verificar si algún perfil de su rol activo da Gestionar/Administrar en "profiles"
-        const { viewPermissions } = await getMergedViewPermissions(user);
         const profilesLevels = viewPermissions['profiles'] || [];
         const hasManagePermission = profilesLevels.includes('Gestionar') || profilesLevels.includes('Administrar');
 
@@ -172,7 +172,7 @@ const requireActiveUser = async (req, res, next) => {
 
 // Administrador, o usuario cuyo perfil de su rol activo le da la vista indicada
 // (las mismas llaves de vista de Front_Miro/app/utils/ProtectedRoutes.tsx)
-const requireAdminOrView = (viewKey) => async (req, res, next) => {
+const requireAdminOrView = (viewKey, { manage = false } = {}) => async (req, res, next) => {
     try {
         const email = requesterEmail(req);
         if (!email) return res.status(401).json({ message: 'Debes iniciar sesión para consultar esta información.' });
@@ -180,14 +180,16 @@ const requireAdminOrView = (viewKey) => async (req, res, next) => {
         const user = await User.findOne({ email: String(email), isActive: true });
         if (!user) return res.status(403).json({ message: 'Usuario no encontrado o inactivo' });
 
-        if (user.activeRole === 'Administrador') {
+        const { hasProfile, viewPermissions } = await getMergedViewPermissions(user);
+        if (user.activeRole === 'Administrador' && !hasProfile) {
             req.user = user;
             return next();
         }
 
-        const { viewPermissions } = await getMergedViewPermissions(user);
         const levels = viewPermissions[viewKey] || [];
-        if (Array.isArray(levels) && levels.length > 0) {
+        if (Array.isArray(levels) && (manage
+            ? levels.some((level) => level === 'Gestionar' || level === 'Administrar')
+            : levels.length > 0)) {
             req.user = user;
             return next();
         }

@@ -16,9 +16,9 @@ router.get("/available-roles", controller.getAvailableRoles);
 
 router.get("/available-profiles", controller.getAvailableProfiles);
 
-router.get("/position-view-permissions", controller.getPositionViewPermissions);
+router.get("/position-view-permissions", requireAdminOrView("profiles"), controller.getPositionViewPermissions);
 
-router.get("/position-profiles", controller.getAccessProfiles);
+router.get("/position-profiles", requireAdminOrView("profiles"), controller.getAccessProfiles);
 
 router.get("/responsibles", controller.getResponsibles);
 
