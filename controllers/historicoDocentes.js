@@ -7,6 +7,7 @@ const Dimension = require("../models/dimensions");
 const User = require("../models/users");
 const UserService = require("../services/users");
 const { buildResumenArchivo } = require("../services/historicoResumen");
+const { prepareHistory, projectHistory, isDocenteHistory } = require('../services/historicoIdentity');
 const { findSniesMatch, applyToSnies } = require("../services/consultaSnies");
 const PublishedTemplate = require("../models/publishedTemplates");
 const Period = require("../models/periods");
@@ -891,6 +892,9 @@ const stripDocumentColumnFromSheets = (sheets) =>
     return { name: sheet.name, headers, rows };
   });
 
+const needsHistoryPreparation = (registro) => isDocenteHistory(registro.file_name)
+  || (registro.sheets || []).some((s) => s.headers.some((h) => /nombre[ _]*identificado/i.test(h)));
+
 // GET /historico-docentes/data?email=&category=&id=&sheet=&page=&limit=&year=&search=
 controller.getData = async (req, res) => {
   const { email, sheet, page = 1, limit = 100, year, yearFrom, yearTo, category = 'snies', id } = req.query;
@@ -970,7 +974,30 @@ controller.getData = async (req, res) => {
     const start = (pageNum - 1) * limitNum;
     let totalRows;
     let paginatedRows;
-    if (!chunked) {
+    let preparedPage = null;
+    if (searchTerm && needsHistoryPreparation(registro)) {
+      // Buscar sobre los nombres resueltos y las columnas visibles, antes de paginar.
+      totalRows = 0;
+      const selected = [];
+      let batch = [];
+      const flush = async () => {
+        if (!batch.length) return;
+        const prepared = await prepareHistory(registro.file_name, sheetData.headers, batch);
+        prepared.rows.forEach((row) => {
+          if (!matchesSearch(row)) return;
+          if (totalRows >= start && selected.length < limitNum) selected.push(row);
+          totalRows += 1;
+        });
+        batch = [];
+      };
+      await forEachSheetRow(registro, sheetIndex, async (row) => {
+        if (yearFilterActive && !matchesYear(row)) return;
+        batch.push(row);
+        if (batch.length >= 200) await flush();
+      });
+      await flush();
+      preparedPage = { headers: projectHistory(registro.file_name, sheetData.headers, []).headers, rows: selected };
+    } else if (!chunked) {
       const filteredRows = sheetData.rows.filter(matchesRow);
       totalRows = filteredRows.length;
       paginatedRows = filteredRows.slice(start, start + limitNum);
@@ -989,9 +1016,10 @@ controller.getData = async (req, res) => {
     // responder (ocultarla solo en el frontend no alcanza: el JSON seguiria
     // trayendo el dato para quien inspeccione la respuesta de red).
     const isAdmin = await isRequesterAdmin(email);
+    const prepared = preparedPage || await prepareHistory(registro.file_name, sheetData.headers, paginatedRows);
     const { headers: outputHeaders, rows: outputRows } = isAdmin
-      ? { headers: sheetData.headers, rows: paginatedRows }
-      : stripDocumentColumn(sheetData.headers, paginatedRows);
+      ? prepared
+      : stripDocumentColumn(prepared.headers, prepared.rows);
 
     return res.status(200).json({
       _id: registro._id,
@@ -1005,7 +1033,10 @@ controller.getData = async (req, res) => {
         index: i,
         name: s.name,
         totalRows: sheetRowCount(s),
-        headers: isAdmin ? s.headers : stripDocumentColumn(s.headers, []).headers,
+        headers: (() => {
+          const { headers } = projectHistory(registro.file_name, s.headers, []);
+          return isAdmin ? headers : stripDocumentColumn(headers, []).headers;
+        })(),
       })),
       availableYears,
       currentSheet: {
@@ -1024,14 +1055,15 @@ controller.getData = async (req, res) => {
   }
 };
 
-// Descarga de un archivo guardado por bloques. El Administrador recibe el
-// original desde GridFS; el resto (o si no hay original) recibe un Excel
-// reconstruido desde los bloques por streaming, sin las columnas de documento.
+// Descarga por bloques. Los históricos con identificación se reconstruyen
+// para incluir los nombres resueltos y quitar la columna duplicada.
+// Las columnas de documento solo se incluyen para el Administrador.
 const downloadChunkedFile = async (res, registro, isAdmin) => {
   const fileName = registro.file_name || "archivo.xlsx";
   const isCsvOriginal = /\.csv$/i.test(fileName);
+  const prepare = needsHistoryPreparation(registro);
 
-  if (isAdmin && registro.file_id) {
+  if (isAdmin && !prepare && registro.file_id) {
     const info = await getGridFSFileInfo(registro.file_id);
     if (info) {
       if (!isCsvOriginal && info.length <= DOWNLOAD_STYLE_MAX_BYTES) {
@@ -1054,7 +1086,7 @@ const downloadChunkedFile = async (res, registro, isAdmin) => {
   }
 
   // Registros antiguos migrados cuyo original quedó en Drive.
-  if (isAdmin && !registro.file_id && registro.drive_file_id) {
+  if (isAdmin && !prepare && !registro.file_id && registro.drive_file_id) {
     try {
       let buffer = await downloadDriveFileBuffer(registro.drive_file_id);
       try {
@@ -1077,7 +1109,8 @@ const downloadChunkedFile = async (res, registro, isAdmin) => {
   const usedNames = new Set();
   const sheets = registro.sheets || [];
   for (let index = 0; index < sheets.length; index++) {
-    const headers = sheets[index].headers || [];
+    const sourceHeaders = sheets[index].headers || [];
+    const { headers } = projectHistory(fileName, sourceHeaders, []);
     const dropIndexes = isAdmin ? [] : documentColumnIndexes(headers);
     const keep = (values) => (dropIndexes.length ? values.filter((_, i) => !dropIndexes.includes(i)) : values);
 
@@ -1090,10 +1123,18 @@ const downloadChunkedFile = async (res, registro, isAdmin) => {
       });
       headerRow.commit();
     }
-    await forEachSheetRow(registro, index, (row) => {
-      const values = Array.isArray(row) ? row : [];
-      worksheet.addRow(keep(headers.length > 0 ? headers.map((_, i) => values[i] ?? "") : values)).commit();
+    let batch = [];
+    const flush = async () => {
+      if (!batch.length) return;
+      const prepared = await prepareHistory(fileName, sourceHeaders, batch);
+      prepared.rows.forEach((values) => worksheet.addRow(keep(values)).commit());
+      batch = [];
+    };
+    await forEachSheetRow(registro, index, async (row) => {
+      batch.push(Array.isArray(row) ? row : []);
+      if (batch.length >= 200) await flush();
     });
+    await flush();
     worksheet.commit();
   }
   await workbook.commit();
@@ -1136,14 +1177,14 @@ controller.downloadFile = async (req, res) => {
       return res.send(registro.pdf_data);
     }
 
-    // El Excel original (Drive/excel_data) trae la cédula tal como se subió:
-    // solo se entrega al Administrador. Para cualquier otro rol se reconstruye
-    // desde "sheets" sin las columnas de documento, igual que en getData.
+    // El original solo se entrega al Administrador cuando no requiere resolver
+    // identidades. Las demás descargas se preparan igual que la tabla.
     const isAdmin = await isRequesterAdmin(email);
     if (isChunked(registro)) return await downloadChunkedFile(res, registro, isAdmin);
 
     let buffer = null;
-    if (isAdmin && registro.drive_file_id) {
+    const prepare = needsHistoryPreparation(registro);
+    if (isAdmin && !prepare && registro.drive_file_id) {
       try {
         buffer = await downloadDriveFileBuffer(registro.drive_file_id);
       } catch (driveError) {
@@ -1151,12 +1192,16 @@ controller.downloadFile = async (req, res) => {
       }
     }
 
-    if (isAdmin && !buffer && registro.excel_data) {
+    if (isAdmin && !prepare && !buffer && registro.excel_data) {
       buffer = registro.excel_data;
     }
 
     if (!buffer) {
-      const sheetsToExport = isAdmin ? registro.sheets : stripDocumentColumnFromSheets(registro.sheets);
+      const preparedSheets = [];
+      for (const sheet of registro.sheets || []) {
+        preparedSheets.push({ name: sheet.name, ...await prepareHistory(registro.file_name, sheet.headers || [], sheet.rows || []) });
+      }
+      const sheetsToExport = isAdmin ? preparedSheets : stripDocumentColumnFromSheets(preparedSheets);
       buffer = await buildWorkbookBufferFromSheets(sheetsToExport);
     }
 
