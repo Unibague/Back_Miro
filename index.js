@@ -108,6 +108,7 @@ apiRouter.use("/cna/plantillas", require('./routes/cnaPlantillas'));
 apiRouter.use("/kpi/plantillas", require('./routes/kpiPlantillas'));
 apiRouter.use("/support-templates", require('./routes/supportTemplates'));
 apiRouter.use("/historico-docentes", require('./routes/historicoDocentes'));
+apiRouter.use("/pdi", require('./middleware/pdiPermissions').requirePdiWritePermission);
 apiRouter.use("/pdi/macroproyectos",   require('./routes/pdiMacroproyecto'));
 apiRouter.use("/pdi/proyectos",        require('./routes/pdiProyecto'));
 apiRouter.use("/pdi/acciones",         require('./routes/pdiAccionEstrategica'));
