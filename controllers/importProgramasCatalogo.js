@@ -245,7 +245,7 @@ function esFilaLeyenda(row, colMap) {
   return false;
 }
 
-const PERIODICIDADES = /^(anual|semestral|trimestral|bimensual|mensual)$/i;
+const PERIODICIDADES = /^(anual|semestral|cuatrimestral|trimestral|bimensual|mensual)$/i;
 
 function leerPeriodosDuracion(row, colMap) {
   const idx = colMap.periodos_duracion;
@@ -263,7 +263,7 @@ function leerAdmisionEstudiantes(row, colMap) {
   const raw = str(row.getCell(idx));
   if (!raw) return null;
   if (Number.isFinite(parseFloat(raw))) return null;
-  if (PERIODICIDADES.test(raw) || /semestr|anual|trimestr|bimens|mensual/i.test(raw)) return raw;
+  if (PERIODICIDADES.test(raw) || /semestr|anual|cuatrimestr|trimestr|bimens|mensual/i.test(raw)) return raw;
   return null;
 }
 
