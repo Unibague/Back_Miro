@@ -288,6 +288,18 @@ processController.create = async (req, res) => {
     }
 
     /* ── 2. Resolver resolución (body, alerta implícita o vigente en programa) ── */
+    // Validate before changing program data or creating a process.
+    let alertaOrigen = null;
+    if (consumirAlertaId) {
+      alertaOrigen = await Process.findOne({
+        _id: consumirAlertaId, program_code, tipo_proceso: 'ALERTA',
+        alert_para_tipo: tipo_proceso,
+      }).lean();
+      if (!alertaOrigen) {
+        return res.status(400).json({ error: 'La alerta de origen no existe o no corresponde a este programa y tipo de proceso.' });
+      }
+    }
+
     function resolucionDesdeProgramaRc(prog) {
       if (!prog) return null;
       const ult = prog.ultimo_rc;
@@ -478,6 +490,7 @@ processController.create = async (req, res) => {
       tipo_proceso,
       subtipo: subtipo || null,
       fase_actual: fase_actual_inicial,
+      alerta_origen: alertaOrigen,
       av_espera_rc_oficio: tipo_proceso === 'AV' ? !!av_espera_rc_oficio : false,
       ...(eraPostAvGraciaRcOficio ? {
         rc_oficio_contexto: 'post_av_gracia',
@@ -538,21 +551,6 @@ processController.create = async (req, res) => {
       } catch (copiaErr) {
         console.error('[processes.create] No se pudo copiar PDF de resolución desde alerta:', copiaErr?.message || copiaErr);
       }
-    }
-
-    if (consumirAlertaId) {
-      const ap = await Process.findOne({
-        _id: consumirAlertaId,
-        program_code,
-        tipo_proceso: 'ALERTA',
-      }).lean();
-      if (!ap || String(ap.alert_para_tipo || '') !== String(tipo_proceso)) {
-        return res.status(400).json({
-          error:
-            'consumir_alerta_process_id debe ser el _id de una alerta de este programa y del mismo tipo de proceso (RC, AV o AE) que estás creando.',
-        });
-      }
-      await Process.deleteOne({ _id: consumirAlertaId, program_code, tipo_proceso: 'ALERTA' });
     }
 
     const esRcDeOficio = subtipo === 'Registro calificado de oficio' && tipo_proceso === 'RC';
@@ -619,6 +617,10 @@ processController.create = async (req, res) => {
     let pmCreado = null;
     if (tipo_proceso === 'AE') {
       pmCreado = await crearPMAutomatico(newProcess);
+    }
+
+    if (alertaOrigen) {
+      await Process.deleteOne({ _id: consumirAlertaId, program_code, tipo_proceso: 'ALERTA' });
     }
 
     res.status(201).json({ process: newProcess, program, pm: pmCreado ?? undefined });
@@ -705,10 +707,13 @@ processController.update = async (req, res) => {
 /* DELETE /processes/:id — eliminar proceso y sus fases */
 processController.remove = async (req, res) => {
   try {
-    const process = await Process.findByIdAndDelete(req.params.id);
+    const process = await Process.findById(req.params.id).select('+alerta_origen');
     if (!process) return res.status(404).json({ error: 'Proceso no encontrado' });
+    const { restaurarAlerta } = require('../helpers/restaurarAlertaProceso');
+    const alerta = await restaurarAlerta(process, calcularFechas);
     await Phase.deleteMany({ proceso_id: req.params.id });
-    res.status(200).json({ message: 'Proceso y sus fases eliminados correctamente' });
+    await Process.deleteOne({ _id: process._id });
+    res.status(200).json({ alerta, message: 'Proceso y sus fases eliminados correctamente' });
   } catch (error) {
     console.error('Error eliminando proceso:', error);
     res.status(500).json({ error: 'Error interno del servidor' });

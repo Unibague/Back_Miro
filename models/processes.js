@@ -30,6 +30,8 @@ const processSchema = new mongoose.Schema({
   snapshot_codigo_resolucion: { type: String, default: null },
   snapshot_fecha_resolucion: { type: String, default: null },
   snapshot_duracion_anos: { type: Number, default: null },
+  // Alerta consumida al iniciar; permite deshacer la creación sin perder el recordatorio.
+  alerta_origen: { type: mongoose.Schema.Types.Mixed, default: null, select: false },
   /* Subtipo del proceso:
      RC  → Nuevo | Renovación | No renovación | Reforma/actualización curricular | Reactivación | …
      AV  → Nuevo | Renovación | No renovación | Reactivación
