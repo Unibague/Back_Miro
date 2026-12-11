@@ -83,7 +83,7 @@ jobs:
             --os=win \
             --user="${{ secrets.VPN_USER }}" \
             --passwd-on-stdin \
-            --servercert pin-sha256:+4XOhCB4GmaXr8/TMWL09EayWRbrz3X8WWAWgu79f9U= \
+            --servercert pin-sha256:ETVAzUm9gXm71mYTjzOIsNtZWKtlmeI9dr/oHPkiwRQ= \
             --script /etc/vpnc/vpnc-script \
             "${{ secrets.VPN_HOST }}" \
             -b
