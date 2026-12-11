@@ -55,7 +55,7 @@ jobs:
           --os=win \
           --user="$VPN_USER" \
           --passwd-on-stdin \
-          --servercert pin-sha256:+4XOhCB4GmaXr8/TMWL09EayWRbrz3X8WWAWgu79f9U= \
+          --servercert pin-sha256:ETVAzUm9gXm71mYTjzOIsNtZWKtlmeI9dr/oHPkiwRQ= \
           "$VPN_HOST" -b
 
     - name: Wait for VPN tunnel
